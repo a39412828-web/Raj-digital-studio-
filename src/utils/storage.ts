@@ -1,4 +1,5 @@
 import { SavedProjectRecord } from '../types/studio';
+import { saveDesktopFile } from './desktopBridge';
 
 const PROJECTS_KEY = 'rps_projects_v1';
 const AUTORECOVER_KEY = 'rps_autorecover_v1';
@@ -70,16 +71,21 @@ export function clearAutoRecovery() {
 }
 
 export function downloadProjectJson(project: SavedProjectRecord) {
-  const blob = new Blob([JSON.stringify(project, null, 2)], { type: 'application/json' });
-  const url = URL.createObjectURL(blob);
-  const a = document.createElement('a');
   const safeName = project.name.replace(/[^a-z0-9-_]+/gi, '_').toLowerCase() || 'raj_studio_project';
-  a.href = url;
-  a.download = `${safeName}.rps.json`;
-  document.body.appendChild(a);
-  a.click();
-  document.body.removeChild(a);
-  URL.revokeObjectURL(url);
+  const filename = `${safeName}.rps.json`;
+  const json = JSON.stringify(project, null, 2);
+  void saveDesktopFile(filename, json, 'utf8').then((res) => {
+    if (res.handled) return;
+    const blob = new Blob([json], { type: 'application/json' });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = filename;
+    document.body.appendChild(a);
+    a.click();
+    document.body.removeChild(a);
+    URL.revokeObjectURL(url);
+  });
 }
 
 export function loadDockPreferences(): DockPreferences {

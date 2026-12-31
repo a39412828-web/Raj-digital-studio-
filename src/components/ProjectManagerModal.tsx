@@ -19,6 +19,16 @@ import {
   generatePhotoshop7JsxHint,
   generatePhotoshop7VbsScript,
 } from '../utils/photoshopBridge';
+import {
+  backupDesktopDatabase,
+  clearPhotoshop7Exe,
+  getDesktopAppInfo,
+  isDesktopApp,
+  openDesktopDataDir,
+  restoreDesktopDatabase,
+  selectPhotoshop7Exe,
+} from '../utils/desktopBridge';
+import { DesktopAppInfo, DesktopPs7DetectResult } from '../types/desktop';
 
 interface ProjectManagerModalProps {
   open: boolean;
@@ -33,6 +43,7 @@ interface ProjectManagerModalProps {
   onImportJsonProject: (project: SavedProjectRecord) => void;
   onRestoreRecovery: () => void;
   onExportCurrentPngForPs: () => void;
+  onReplaceAllProjects: (projects: SavedProjectRecord[]) => void;
 }
 
 export const ProjectManagerModal: React.FC<ProjectManagerModalProps> = ({
@@ -48,6 +59,7 @@ export const ProjectManagerModal: React.FC<ProjectManagerModalProps> = ({
   onImportJsonProject,
   onRestoreRecovery,
   onExportCurrentPngForPs,
+  onReplaceAllProjects,
 }) => {
   const [tab, setTab] = useState<'projects' | 'photoshop'>(initialTab);
   const [search, setSearch] = useState('');
@@ -56,11 +68,18 @@ export const ProjectManagerModal: React.FC<ProjectManagerModalProps> = ({
   const [customerName, setCustomerName] = useState('');
   const [folderName, setFolderName] = useState('Passport Orders');
   const [msg, setMsg] = useState('');
+  const [ps7Info, setPs7Info] = useState<DesktopPs7DetectResult | null>(null);
+  const [appInfo, setAppInfo] = useState<DesktopAppInfo | null>(null);
   const fileRef = useRef<HTMLInputElement | null>(null);
+  const desktopMode = isDesktopApp();
 
   React.useEffect(() => {
     setTab(initialTab);
-  }, [initialTab, open]);
+    if (open && desktopMode && window.rajDesktop) {
+      window.rajDesktop.detectPhotoshop7().then(setPs7Info).catch(() => setPs7Info(null));
+      void getDesktopAppInfo().then(setAppInfo);
+    }
+  }, [initialTab, open, desktopMode]);
 
   const folders = useMemo(() => {
     const s = new Set<string>(['All', 'Passport Orders', 'ID Cards', 'Business & Bills', 'CVs']);
@@ -93,17 +112,51 @@ export const ProjectManagerModal: React.FC<ProjectManagerModalProps> = ({
     setMsg(`Saved "${nm}" locally.`);
   };
 
+  const handleBackupDb = async () => {
+    if (desktopMode) {
+      const res = await backupDesktopDatabase();
+      if (res?.ok) setMsg(`Database backup saved to ${res.filePath}`);
+      else if (res && !res.canceled) setMsg(res.error || 'Backup failed.');
+      return;
+    }
+    downloadTextFile(
+      JSON.stringify({ app: 'Raj Passport Studio', exportedAt: new Date().toISOString(), projects }, null, 2),
+      `raj-studio-backup-${new Date().toISOString().slice(0, 10)}.json`
+    );
+    setMsg(`Downloaded JSON backup (${projects.length} projects).`);
+  };
+
+  const handleRestoreDb = async () => {
+    if (desktopMode) {
+      const res = await restoreDesktopDatabase();
+      if (res?.ok && Array.isArray(res.projects)) {
+        onReplaceAllProjects(res.projects);
+        setMsg(`Restored ${res.projects.length} projects from backup.`);
+      } else if (res && !res.canceled) {
+        setMsg(res.error || 'Restore failed.');
+      }
+      return;
+    }
+    fileRef.current?.click();
+  };
+
   const handleImportFile = async (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
     if (!file) return;
     try {
       const text = await file.text();
-      const parsed = JSON.parse(text) as SavedProjectRecord;
-      if (!parsed.id || !parsed.payload) throw new Error('Invalid project file');
-      onImportJsonProject(parsed);
-      setMsg(`Imported "${parsed.name}".`);
+      const parsed = JSON.parse(text) as SavedProjectRecord | { projects?: SavedProjectRecord[] };
+      if ('projects' in parsed && Array.isArray(parsed.projects)) {
+        onReplaceAllProjects(parsed.projects);
+        setMsg(`Restored ${parsed.projects.length} projects from backup.`);
+      } else {
+        const single = parsed as SavedProjectRecord;
+        if (!single.id || !single.payload) throw new Error('Invalid project file');
+        onImportJsonProject(single);
+        setMsg(`Imported "${single.name}".`);
+      }
     } catch {
-      setMsg('Invalid .rps.json project file.');
+      setMsg('Invalid .rps.json project or backup file.');
     }
     e.target.value = '';
   };
@@ -229,7 +282,7 @@ export const ProjectManagerModal: React.FC<ProjectManagerModalProps> = ({
                   </select>
                 </div>
 
-                <div className="flex items-center gap-2">
+                <div className="flex flex-wrap items-center gap-2">
                   <button
                     type="button"
                     onClick={onNewProject}
@@ -239,10 +292,17 @@ export const ProjectManagerModal: React.FC<ProjectManagerModalProps> = ({
                   </button>
                   <button
                     type="button"
-                    onClick={() => fileRef.current?.click()}
+                    onClick={() => void handleBackupDb()}
                     className="flex items-center gap-1.5 px-2.5 py-1.5 rounded bg-[#32323a] hover:bg-[#3f3f49] border border-[#42424d] text-[12px] text-zinc-100"
                   >
-                    <Upload className="w-3.5 h-3.5" /> Import .rps.json
+                    <Download className="w-3.5 h-3.5" /> Backup DB
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => void handleRestoreDb()}
+                    className="flex items-center gap-1.5 px-2.5 py-1.5 rounded bg-[#32323a] hover:bg-[#3f3f49] border border-[#42424d] text-[12px] text-zinc-100"
+                  >
+                    <Upload className="w-3.5 h-3.5" /> {desktopMode ? 'Restore DB' : 'Import / Restore'}
                   </button>
                   <input
                     ref={fileRef}
@@ -327,8 +387,69 @@ export const ProjectManagerModal: React.FC<ProjectManagerModalProps> = ({
                   Adobe Photoshop 7.0 Companion Handoff
                 </h3>
                 <p className="text-zinc-300 leading-relaxed">
-                  Adobe Photoshop 7.0 does not support modern UXP/CEP panel plugins. The reliable way to pair this studio with Photoshop 7.0 on Windows 7 (32-bit, 2 GB RAM) is high-resolution PNG/JPG handoff with a lightweight Windows VBScript launcher and Photoshop Actions.
+                  Adobe Photoshop 7.0 does not support modern UXP/CEP panel plugins. The reliable way to pair this studio with Photoshop 7.0 on Windows 7 (32-bit, 2 GB RAM) is high-resolution BMP/PNG/JPG handoff with safe direct launch inside the Windows desktop app or the bundled VBScript launcher.
                 </p>
+                {desktopMode && (
+                  <div className="rounded border border-[#3c3c46] bg-[#1b1b20] p-3 space-y-2">
+                    <div className="flex flex-wrap items-center justify-between gap-2 text-[12px]">
+                      <span className="font-mono text-amber-300">
+                        {ps7Info?.installed
+                          ? `Photoshop 7.0: ${ps7Info.path}`
+                          : 'Photoshop 7.0 not found automatically (optional).'}
+                      </span>
+                      {ps7Info?.customPath ? (
+                        <span className="text-[11px] text-zinc-400">Custom path saved</span>
+                      ) : null}
+                    </div>
+                    <div className="flex flex-wrap gap-2">
+                      <button
+                        type="button"
+                        onClick={async () => {
+                          const res = await selectPhotoshop7Exe();
+                          if (res && res.ok) {
+                            setPs7Info(res);
+                          } else if (res && res.error) {
+                            setPs7Info((prev) => ({
+                              installed: prev?.installed ?? false,
+                              path: prev?.path ?? null,
+                              error: res.error,
+                            }));
+                          }
+                        }}
+                        className="px-2.5 py-1 rounded bg-[#32323a] hover:bg-[#40404a] border border-[#42424d] text-zinc-100 text-[11px] font-medium"
+                      >
+                        Select Photoshop.exe…
+                      </button>
+                      {ps7Info?.customPath && (
+                        <button
+                          type="button"
+                          onClick={async () => {
+                            const res = await clearPhotoshop7Exe();
+                            if (res) setPs7Info(res);
+                          }}
+                          className="px-2.5 py-1 rounded bg-[#2a2a31] hover:bg-[#3a3a44] border border-[#3d3d46] text-zinc-300 text-[11px]"
+                        >
+                          Reset to Auto-Detect
+                        </button>
+                      )}
+                      <button
+                        type="button"
+                        onClick={() => void openDesktopDataDir()}
+                        className="px-2.5 py-1 rounded bg-[#2a2a31] hover:bg-[#3a3a44] border border-[#3d3d46] text-zinc-200 text-[11px]"
+                      >
+                        Open Data Folder
+                      </button>
+                    </div>
+                    {ps7Info?.error && (
+                      <p className="text-[11px] text-red-300">{ps7Info.error}</p>
+                    )}
+                    {appInfo && (
+                      <p className="text-[11px] font-mono text-zinc-400">
+                        v{appInfo.version} · {appInfo.isPortable ? 'Portable Mode' : 'Installed Mode'} · {appInfo.arch} · Data: {appInfo.dataDir}
+                      </p>
+                    )}
+                  </div>
+                )}
                 <div className="flex flex-wrap gap-2 pt-2">
                   <button
                     type="button"
@@ -388,7 +509,11 @@ export const ProjectManagerModal: React.FC<ProjectManagerModalProps> = ({
                     </li>
                     <li className="flex items-start gap-2">
                       <CheckCircle2 className="w-3.5 h-3.5 text-amber-400 shrink-0 mt-0.5" />
-                      <span>This build runs as a standalone web desktop studio. To package a Windows 7 32-bit EXE installer later, wrap the built <code className="font-mono text-amber-300">dist/</code> output with a Win7-compatible 32-bit shell (e.g., Electron 22 ia32 + NSIS or NW.js Win7 x86).</span>
+                      <span>
+                        {desktopMode
+                          ? 'Running as the standalone offline desktop app. All outbound HTTP/HTTPS requests are blocked at startup for strict offline operation.'
+                          : 'Running in browser preview mode. Use the Windows 7 32-bit desktop build (Electron 22 ia32) for native dialogs, portable USB data storage, and direct Photoshop 7.0 launching.'}
+                      </span>
                     </li>
                   </ul>
                 </div>

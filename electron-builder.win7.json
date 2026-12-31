@@ -1,0 +1,57 @@
+{
+  "appId": "com.rajdigitalstudio.passportstudio",
+  "productName": "Raj Passport Studio",
+  "copyright": "Copyright (c) 2026 Raj Digital Studio",
+  "electronVersion": "22.3.27",
+  "asar": true,
+  "compression": "maximum",
+  "npmRebuild": false,
+  "nodeGypRebuild": false,
+  "directories": {
+    "output": "release",
+    "buildResources": "build"
+  },
+  "files": [
+    "dist/**/*",
+    "electron/**/*",
+    "build/icon.png",
+    "build/icon.ico",
+    "package.json",
+    "!node_modules/**/*",
+    "!**/*.map"
+  ],
+  "win": {
+    "arch": ["ia32"],
+    "icon": "build/icon.ico",
+    "requestedExecutionLevel": "asInvoker",
+    "verifyUpdateCodeSignature": false,
+    "target": [
+      {
+        "target": "nsis",
+        "arch": ["ia32"]
+      },
+      {
+        "target": "portable",
+        "arch": ["ia32"]
+      }
+    ]
+  },
+  "nsis": {
+    "artifactName": "Raj-Passport-Studio-Setup.exe",
+    "oneClick": false,
+    "allowToChangeInstallationDirectory": true,
+    "allowElevation": true,
+    "perMachine": false,
+    "createDesktopShortcut": true,
+    "createStartMenuShortcut": true,
+    "shortcutName": "Raj Passport Studio",
+    "deleteAppDataOnUninstall": false,
+    "installerIcon": "build/icon.ico",
+    "uninstallerIcon": "build/icon.ico",
+    "installerHeaderIcon": "build/icon.ico",
+    "displayLanguageSelector": false
+  },
+  "portable": {
+    "artifactName": "Raj-Passport-Studio-Portable.exe"
+  }
+}

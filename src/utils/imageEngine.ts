@@ -1,5 +1,6 @@
 import { PassportEditorState, PHOTO_SIZES } from '../types/studio';
 import { renderSuitTemplateCanvas } from './suitTemplates';
+import { saveDesktopFile } from './desktopBridge';
 
 export const imageCache = new Map<string, HTMLImageElement>();
 
@@ -636,7 +637,69 @@ export function exportCanvasToTargetKb(
   return { dataUrl: bestUrl, sizeKb: bestKb, quality: bestQ };
 }
 
+/**
+ * Encode an HTML5 canvas into an uncompressed 24-bit Windows BMP data URL.
+ * Ideal for guaranteed compatibility with Adobe Photoshop 7.0 on Windows 7.
+ */
+export function canvasToBmpDataUrl(canvas: HTMLCanvasElement): string {
+  const w = canvas.width;
+  const h = canvas.height;
+  const ctx = canvas.getContext('2d');
+  if (!ctx) return '';
+  const rgba = ctx.getImageData(0, 0, w, h).data;
+
+  const rowStride = Math.ceil((w * 3) / 4) * 4;
+  const pixelBytes = rowStride * h;
+  const fileSize = 54 + pixelBytes;
+  const buffer = new ArrayBuffer(fileSize);
+  const view = new DataView(buffer);
+
+  // BITMAPFILEHEADER (14 bytes)
+  view.setUint8(0, 0x42); // 'B'
+  view.setUint8(1, 0x4d); // 'M'
+  view.setUint32(2, fileSize, true);
+  view.setUint32(6, 0, true);
+  view.setUint32(10, 54, true);
+
+  // BITMAPINFOHEADER (40 bytes)
+  view.setUint32(14, 40, true);
+  view.setInt32(18, w, true);
+  view.setInt32(22, h, true); // positive = bottom-up
+  view.setUint16(26, 1, true); // planes
+  view.setUint16(28, 24, true); // 24 bpp
+  view.setUint32(30, 0, true); // BI_RGB uncompressed
+  view.setUint32(34, pixelBytes, true);
+  view.setInt32(38, 11811, true); // ~300 DPI in pixels/meter
+  view.setInt32(42, 11811, true);
+  view.setUint32(46, 0, true);
+  view.setUint32(50, 0, true);
+
+  let offset = 54;
+  for (let y = h - 1; y >= 0; y--) {
+    let rowOff = offset;
+    for (let x = 0; x < w; x++) {
+      const i = (y * w + x) * 4;
+      view.setUint8(rowOff++, rgba[i + 2]); // B
+      view.setUint8(rowOff++, rgba[i + 1]); // G
+      view.setUint8(rowOff++, rgba[i]);     // R
+    }
+    offset += rowStride;
+  }
+
+  const bytes = new Uint8Array(buffer);
+  let binary = '';
+  const chunk = 0x8000;
+  for (let i = 0; i < bytes.length; i += chunk) {
+    binary += String.fromCharCode.apply(null, Array.from(bytes.subarray(i, i + chunk)));
+  }
+  return 'data:image/bmp;base64,' + btoa(binary);
+}
+
 export function triggerDownload(dataUrl: string, filename: string) {
+  if (typeof window !== 'undefined' && window.rajDesktop?.isElectron) {
+    void saveDesktopFile(filename, dataUrl, 'base64');
+    return;
+  }
   const a = document.createElement('a');
   a.href = dataUrl;
   a.download = filename;

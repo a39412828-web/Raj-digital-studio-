@@ -1,3 +1,7 @@
+import sampleManUrl from '../assets/images/sample_portrait_man_1798706362911.jpg';
+import sampleWomanUrl from '../assets/images/sample_portrait_woman_1798706363283.jpg';
+import sampleStudentUrl from '../assets/images/sample_portrait_student_1798706361241.jpg';
+
 export type StudioModule =
   | 'passport'
   | 'batch'
@@ -328,17 +332,17 @@ export const SAMPLE_PORTRAITS = [
   {
     id: 'man',
     label: 'Studio Portrait A',
-    url: '/src/assets/images/sample_portrait_man_1798706362911.jpg',
+    url: sampleManUrl,
   },
   {
     id: 'woman',
     label: 'Studio Portrait B',
-    url: '/src/assets/images/sample_portrait_woman_1798706363283.jpg',
+    url: sampleWomanUrl,
   },
   {
     id: 'student',
     label: 'Student Portrait',
-    url: '/src/assets/images/sample_portrait_student_1798706361241.jpg',
+    url: sampleStudentUrl,
   },
 ];
 

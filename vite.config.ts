@@ -5,10 +5,25 @@ import path from 'path';
 import {defineConfig} from 'vite';
 
 export default defineConfig(() => {
+  const isElectron = process.env.ELECTRON_BUILD === 'true';
   return {
+    base: isElectron ? './' : '/',
+    build: isElectron ? { target: 'chrome108' } : undefined,
     plugins: [
       react(),
       tailwindcss(),
+      ...(isElectron
+        ? [
+            {
+              name: 'strip-remote-fonts-offline',
+              transformIndexHtml(html: string) {
+                return html
+                  .replace(/\s*<link[^>]*fonts\.googleapis\.com[^>]*>\s*/gi, '\n')
+                  .replace(/\s*<link[^>]*fonts\.gstatic\.com[^>]*>\s*/gi, '\n');
+              },
+            },
+          ]
+        : []),
       // Copies src/assets into dist/ so root-relative URLs like
       // "/src/assets/images/..." (e.g. generate_image output) still resolve
       // in production builds. Do not remove.

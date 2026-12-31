@@ -42,6 +42,14 @@ import {
   saveAutoRecovery,
   saveDockPreferences,
 } from './utils/storage';
+import {
+  backupDesktopDatabase,
+  isDesktopApp,
+  loadDesktopProjects,
+  restoreDesktopDatabase,
+  saveDesktopProjects,
+  setDesktopAlwaysOnTop,
+} from './utils/desktopBridge';
 
 const createInitialPassport = (): PassportEditorState => ({
   sourceName: SAMPLE_PORTRAITS[0].label,
@@ -276,7 +284,67 @@ export default function App() {
 
   useEffect(() => {
     saveDockPreferences(dockPrefs);
+    if (isDesktopApp()) {
+      void setDesktopAlwaysOnTop(dockPrefs.alwaysOnTop);
+    }
   }, [dockPrefs]);
+
+  // Hydrate projects from local Electron disk database and subscribe to native menu actions
+  useEffect(() => {
+    if (!isDesktopApp()) return;
+    let active = true;
+    void loadDesktopProjects().then((diskProjects) => {
+      if (active && Array.isArray(diskProjects) && diskProjects.length > 0) {
+        setProjects(diskProjects);
+        persistSavedProjects(diskProjects);
+      }
+    });
+    const unsubscribe = window.rajDesktop?.onMenuAction((action) => {
+      if (action === 'backup-db') {
+        void backupDesktopDatabase();
+      } else if (action === 'restore-db') {
+        void restoreDesktopDatabase().then((res) => {
+          if (res?.ok && Array.isArray(res.projects)) {
+            setProjects(res.projects);
+            persistSavedProjects(res.projects);
+          }
+        });
+      }
+    });
+    return () => {
+      active = false;
+      unsubscribe?.();
+    };
+  }, []);
+
+  const handleUndoRef = useRef<() => void>(() => {});
+  const handleRedoRef = useRef<() => void>(() => {});
+
+  // Desktop keyboard shortcuts (Ctrl+S Save, Ctrl+O Open Photo, Ctrl+Z/Y Undo/Redo)
+  useEffect(() => {
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (!(e.ctrlKey || e.metaKey)) return;
+      const tag = (e.target as HTMLElement | null)?.tagName?.toLowerCase();
+      const isTyping = tag === 'input' || tag === 'textarea' || tag === 'select';
+      const key = e.key.toLowerCase();
+      if (key === 's') {
+        e.preventDefault();
+        setProjectModal({ open: true, tab: 'projects' });
+      } else if (key === 'o') {
+        e.preventDefault();
+        setActiveModule('passport');
+        window.setTimeout(() => openFileTriggerRef.current?.(), 40);
+      } else if (!isTyping && key === 'z' && !e.shiftKey) {
+        e.preventDefault();
+        handleUndoRef.current();
+      } else if (!isTyping && (key === 'y' || (key === 'z' && e.shiftKey))) {
+        e.preventDefault();
+        handleRedoRef.current();
+      }
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, []);
 
   // Auto-recovery snapshot (debounced 4s)
   useEffect(() => {
@@ -335,6 +403,9 @@ export default function App() {
     setUndoStack((s) => [...s, passport]);
     setPassport(next);
   };
+
+  handleUndoRef.current = handleUndo;
+  handleRedoRef.current = handleRedo;
 
   const handleAutoCorrect = async () => {
     if (!passport.sourceDataUrl) return;
@@ -543,6 +614,7 @@ export default function App() {
     const next = [rec, ...projects];
     setProjects(next);
     persistSavedProjects(next);
+    if (isDesktopApp()) void saveDesktopProjects(next);
   };
 
   const handleOpenProject = (proj: SavedProjectRecord) => {
@@ -558,6 +630,7 @@ export default function App() {
     const next = projects.filter((p) => p.id !== id);
     setProjects(next);
     persistSavedProjects(next);
+    if (isDesktopApp()) void saveDesktopProjects(next);
   };
 
   const handleNewProject = () => {
@@ -746,7 +819,13 @@ export default function App() {
           const next = [proj, ...projects.filter((p) => p.id !== proj.id)];
           setProjects(next);
           persistSavedProjects(next);
+          if (isDesktopApp()) void saveDesktopProjects(next);
           handleOpenProject(proj);
+        }}
+        onReplaceAllProjects={(nextProjects) => {
+          setProjects(nextProjects);
+          persistSavedProjects(nextProjects);
+          if (isDesktopApp()) void saveDesktopProjects(nextProjects);
         }}
         onRestoreRecovery={() => {
           if (autoRecovery) {

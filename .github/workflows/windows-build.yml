@@ -1,0 +1,121 @@
+name: Windows 7 32-bit Build
+
+on:
+  push:
+    branches:
+      - main
+      - master
+    tags:
+      - 'v*'
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  build-win7-ia32:
+    runs-on: windows-2022
+    env:
+      ELECTRON_VERSION: "22.3.27"
+      ELECTRON_BUILDER_VERSION: "24.13.3"
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js 22 (required by Vite 8; packaged EXE bundles Electron 22 Node 16 ia32)
+        uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+
+      - name: Install project dependencies
+        run: npm install --no-audit --no-fund --legacy-peer-deps
+
+      - name: Type-check frontend
+        run: npx tsc --noEmit
+
+      - name: Build React + Vite frontend for offline Electron (Chrome 108 / relative paths)
+        shell: bash
+        run: |
+          export ELECTRON_BUILD=true
+          npx vite build
+          test -f dist/index.html
+          ! grep -q "fonts.googleapis.com" dist/index.html
+
+      - name: Install Electron 22.3.27 (Win7 x86) and electron-builder without modifying package.json
+        run: npm install --no-save --no-audit --no-fund electron@%ELECTRON_VERSION% electron-builder@%ELECTRON_BUILDER_VERSION%
+        shell: cmd
+
+      - name: Package Windows 7 32-bit Setup and Portable EXEs
+        shell: bash
+        env:
+          CSC_IDENTITY_AUTO_DISCOVERY: "false"
+        run: |
+          npx electron-builder \
+            --config electron-builder.win7.json \
+            --win \
+            --ia32 \
+            --publish never \
+            -c.electronVersion="${ELECTRON_VERSION}"
+
+      - name: Verify IA-32 (x86 32-bit) PE header, outputs, and generate SHA-256 checksums
+        shell: bash
+        run: |
+          set -euo pipefail
+          ls -lh release/
+          test -f release/Raj-Passport-Studio-Setup.exe
+          test -f release/Raj-Passport-Studio-Portable.exe
+          test -f release/win-ia32-unpacked/resources/app.asar
+          node -e '
+            const fs = require("fs");
+            const targets = [
+              "release/win-ia32-unpacked/Raj Passport Studio.exe",
+              "release/Raj-Passport-Studio-Setup.exe",
+              "release/Raj-Passport-Studio-Portable.exe"
+            ];
+            for (const file of targets) {
+              const fd = fs.openSync(file, "r");
+              const dos = Buffer.alloc(64);
+              fs.readSync(fd, dos, 0, 64, 0);
+              if (dos.toString("ascii", 0, 2) !== "MZ") {
+                throw new Error(file + " is not a valid PE executable");
+              }
+              const peOffset = dos.readUInt32LE(0x3c);
+              const pe = Buffer.alloc(6);
+              fs.readSync(fd, pe, 0, 6, peOffset);
+              fs.closeSync(fd);
+              if (pe.toString("ascii", 0, 4) !== "PE\0\0") {
+                throw new Error(file + " missing PE signature");
+              }
+              const machine = pe.readUInt16LE(4);
+              console.log(file, "PE machine:", "0x" + machine.toString(16));
+              if (machine !== 0x014c) {
+                throw new Error(file + " is NOT IA-32 (expected 0x014c, got 0x" + machine.toString(16) + ")");
+              }
+            }
+            console.log("All Windows binaries verified as genuine 32-bit x86 (IA-32).");
+          '
+          (cd release && sha256sum Raj-Passport-Studio-Setup.exe Raj-Passport-Studio-Portable.exe > SHA256SUMS.txt)
+          cat release/SHA256SUMS.txt
+
+      - name: Upload Windows 7 32-bit installers as workflow artifacts
+        uses: actions/upload-artifact@v4
+        with:
+          name: Raj-Passport-Studio-Win7-x86
+          if-no-files-found: error
+          path: |
+            release/Raj-Passport-Studio-Setup.exe
+            release/Raj-Passport-Studio-Portable.exe
+            release/SHA256SUMS.txt
+
+      - name: Publish GitHub Release on version tags
+        if: startsWith(github.ref, 'refs/tags/v')
+        uses: softprops/action-gh-release@v2
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        with:
+          generate_release_notes: true
+          files: |
+            release/Raj-Passport-Studio-Setup.exe
+            release/Raj-Passport-Studio-Portable.exe
+            release/SHA256SUMS.txt

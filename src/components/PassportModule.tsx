@@ -33,11 +33,13 @@ import {
   unitToMm,
 } from '../types/studio';
 import {
+  canvasToBmpDataUrl,
   exportCanvasToTargetKb,
   readFileAsDataUrl,
   renderPassportCanvas,
   triggerDownload,
 } from '../utils/imageEngine';
+import { openImageInPhotoshop7 } from '../utils/desktopBridge';
 import { getSuitThumbnailDataUrl, SUIT_TEMPLATES } from '../utils/suitTemplates';
 import { exportSingleCanvasToPdf } from '../utils/printEngine';
 
@@ -291,7 +293,7 @@ export const PassportModule: React.FC<PassportModuleProps> = ({
     return { widthMm: spec.widthMm, heightMm: spec.heightMm };
   };
 
-  const exportFullRes = async (format: 'jpg' | 'png' | 'pdf' | 'kb', customName?: string) => {
+  const exportFullRes = async (format: 'jpg' | 'png' | 'bmp' | 'pdf' | 'kb' | 'ps7', customName?: string) => {
     const { widthMm, heightMm } = getCurrentDimensionsMm();
     const outW = Math.round((widthMm / 25.4) * 300); // true 300 DPI
     const tmp = document.createElement('canvas');
@@ -311,6 +313,24 @@ export const PassportModule: React.FC<PassportModuleProps> = ({
     } else if (format === 'jpg') {
       triggerDownload(tmp.toDataURL('image/jpeg', 0.94), `${baseName}.jpg`);
       setStatusMsg('Saved 300 DPI JPG.');
+    } else if (format === 'bmp') {
+      const bmpUrl = canvasToBmpDataUrl(tmp);
+      triggerDownload(bmpUrl, baseName.endsWith('.bmp') ? baseName : `${baseName}.bmp`);
+      setStatusMsg('Saved 300 DPI 24-bit BMP (Photoshop 7.0 compatible).');
+    } else if (format === 'ps7') {
+      const bmpUrl = canvasToBmpDataUrl(tmp);
+      const bmpName = baseName.endsWith('.bmp') ? baseName : `${baseName}.bmp`;
+      const res = await openImageInPhotoshop7(bmpName, bmpUrl);
+      if (res) {
+        setStatusMsg(
+          res.ok
+            ? `Opened ${bmpName} in Photoshop 7.0.`
+            : res.error || 'Could not launch Photoshop 7.0 automatically. BMP saved locally.'
+        );
+      } else {
+        triggerDownload(bmpUrl, bmpName);
+        setStatusMsg('Downloaded 24-bit BMP. Open it in Photoshop 7.0 (desktop app launches PS 7.0 directly).');
+      }
     } else if (format === 'kb') {
       const res = exportCanvasToTargetKb(tmp, state.targetKb);
       setKbReport({ sizeKb: res.sizeKb, quality: res.quality });
@@ -1327,27 +1347,43 @@ export const PassportModule: React.FC<PassportModuleProps> = ({
               </div>
 
               {/* Direct Single Exports */}
-              <div className="border-t border-[#32323a] pt-3 grid grid-cols-3 gap-1.5">
+              <div className="border-t border-[#32323a] pt-3 space-y-1.5">
+                <div className="grid grid-cols-4 gap-1.5">
+                  <button
+                    type="button"
+                    onClick={() => exportFullRes('jpg')}
+                    className="flex items-center justify-center gap-1 py-1.5 rounded bg-[#2e2e36] hover:bg-[#3c3c46] border border-[#42424d] text-[11px] font-medium text-zinc-100"
+                  >
+                    <Download className="w-3 h-3" /> JPG
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => exportFullRes('png')}
+                    className="flex items-center justify-center gap-1 py-1.5 rounded bg-[#2e2e36] hover:bg-[#3c3c46] border border-[#42424d] text-[11px] font-medium text-zinc-100"
+                  >
+                    <Download className="w-3 h-3" /> PNG
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => exportFullRes('bmp')}
+                    className="flex items-center justify-center gap-1 py-1.5 rounded bg-[#2e2e36] hover:bg-[#3c3c46] border border-[#42424d] text-[11px] font-medium text-zinc-100"
+                  >
+                    <Download className="w-3 h-3" /> BMP
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => exportFullRes('pdf')}
+                    className="flex items-center justify-center gap-1 py-1.5 rounded bg-[#2e2e36] hover:bg-[#3c3c46] border border-[#42424d] text-[11px] font-medium text-zinc-100"
+                  >
+                    <Download className="w-3 h-3" /> PDF
+                  </button>
+                </div>
                 <button
                   type="button"
-                  onClick={() => exportFullRes('jpg')}
-                  className="flex items-center justify-center gap-1 py-1.5 rounded bg-[#2e2e36] hover:bg-[#3c3c46] border border-[#42424d] text-[11px] font-medium text-zinc-100"
+                  onClick={() => exportFullRes('ps7')}
+                  className="w-full flex items-center justify-center gap-1.5 py-1.5 rounded bg-[#32323c] hover:bg-[#40404c] border border-amber-500/40 text-[11px] font-semibold text-amber-300"
                 >
-                  <Download className="w-3 h-3" /> JPG
-                </button>
-                <button
-                  type="button"
-                  onClick={() => exportFullRes('png')}
-                  className="flex items-center justify-center gap-1 py-1.5 rounded bg-[#2e2e36] hover:bg-[#3c3c46] border border-[#42424d] text-[11px] font-medium text-zinc-100"
-                >
-                  <Download className="w-3 h-3" /> PNG
-                </button>
-                <button
-                  type="button"
-                  onClick={() => exportFullRes('pdf')}
-                  className="flex items-center justify-center gap-1 py-1.5 rounded bg-[#2e2e36] hover:bg-[#3c3c46] border border-[#42424d] text-[11px] font-medium text-zinc-100"
-                >
-                  <Download className="w-3 h-3" /> PDF
+                  Open Exported BMP in Photoshop 7.0
                 </button>
               </div>
             </>
