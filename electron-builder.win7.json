@@ -21,7 +21,6 @@
     "!**/*.map"
   ],
   "win": {
-    "arch": ["ia32"],
     "icon": "build/icon.ico",
     "requestedExecutionLevel": "asInvoker",
     "verifyUpdateCodeSignature": false,

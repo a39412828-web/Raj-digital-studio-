@@ -52,9 +52,9 @@ jobs:
           CSC_IDENTITY_AUTO_DISCOVERY: "false"
         run: |
           npx electron-builder \
-            --config electron-builder.win7.json \
-            --win \
+            --win nsis portable \
             --ia32 \
+            --config electron-builder.win7.json \
             --publish never \
             -c.electronVersion="${ELECTRON_VERSION}"
 

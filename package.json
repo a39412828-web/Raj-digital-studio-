@@ -10,7 +10,7 @@
     "dev": "vite --port=3000 --host=0.0.0.0",
     "build": "vite build",
     "build:electron": "ELECTRON_BUILD=true vite build",
-    "dist:win7": "npm run build:electron && npx electron-builder --config electron-builder.win7.json --win --ia32 --publish never",
+    "dist:win7": "npm run build:electron && npx electron-builder --win nsis portable --ia32 --config electron-builder.win7.json --publish never",
     "preview": "vite preview",
     "clean": "rm -rf dist server.js release",
     "lint": "tsc --noEmit"
