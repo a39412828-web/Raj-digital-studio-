@@ -1,0 +1,6 @@
+{
+  "name": "Raj Passport Studio",
+  "description": "Compact studio-style passport photo toolkit, batch print sheet designer, ID & PVC card maker, business card studio, GST bill book, and CV creator built for fast offline daily workflows.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
